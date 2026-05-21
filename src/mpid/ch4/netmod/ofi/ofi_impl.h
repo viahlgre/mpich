@@ -72,6 +72,18 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_gpu_path_debug_enabled(void)
     return enabled;
 }
 
+MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_force_hip_hmem_rocr_enabled(void)
+{
+    static int initialized = 0;
+    static int enabled = 0;
+    if (!initialized) {
+        const char *v = getenv("MPICH_GPU_FORCE_HIP_HMEM_ROCR");
+        enabled = (v && *v && strcmp(v, "0") != 0);
+        initialized = 1;
+    }
+    return enabled;
+}
+
 int MPIDI_OFI_progress_uninlined(int vci);
 int MPIDI_OFI_handle_cq_error(int vci, int nic, ssize_t ret);
 
@@ -752,8 +764,16 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_register_memory(char *send_buf, size_t da
         /* OFI does not support tiles yet, need to pass the root device. */
         mr_attr.iface = FI_HMEM_ZE;
         mr_attr.device.ze = MPL_gpu_get_root_device(MPL_gpu_get_dev_id_from_attr(attr));
+#elif defined MPL_HAVE_HIP
+        if (MPIDI_OFI_force_hip_hmem_rocr_enabled()) {
+            mr_attr.iface = FI_HMEM_ROCR;
+            mr_attr.device.reserved = MPL_gpu_get_dev_id_from_attr(attr);
+        } else {
+            /* Default behavior retained for A/B testing */
+            mr_attr.iface = FI_HMEM_SYSTEM;
+        }
 #else
-        /* FIXME: add support for MPL_HAVE_HIP (FI_HMEM_ROCR) */
+        /* Non-CUDA/ZE/HIP build: default to system memory iface */
         mr_attr.iface = FI_HMEM_SYSTEM;
 #endif
     } else {
@@ -762,9 +782,10 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_register_memory(char *send_buf, size_t da
     if (MPIDI_OFI_gpu_path_debug_enabled()) {
         fprintf(stderr,
                 "[MPICH_GPU_PATH][rank=%d] OFI mr_regattr ptr=%p size=%zu strict_dev=%d iface=%d "
-                "ctx=%d hmem=%d mr_hmem=%d\n",
+                "ctx=%d hmem=%d mr_hmem=%d force_hip_rocr=%d\n",
                 MPIR_Process.rank, send_buf, data_sz, MPL_gpu_attr_is_strict_dev(attr),
-                (int) mr_attr.iface, ctx_idx, MPIDI_OFI_ENABLE_HMEM, MPIDI_OFI_ENABLE_MR_HMEM);
+                (int) mr_attr.iface, ctx_idx, MPIDI_OFI_ENABLE_HMEM, MPIDI_OFI_ENABLE_MR_HMEM,
+                MPIDI_OFI_force_hip_hmem_rocr_enabled());
     }
     MPIDI_OFI_CALL(fi_mr_regattr
                    (MPIDI_OFI_global.ctx[ctx_idx].domain, &mr_attr, 0, mr), mr_regattr);
