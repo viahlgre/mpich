@@ -375,6 +375,15 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_send(const void *buf, MPI_Aint count, MPI
         need_mr = false;
     }
 
+    if (is_gpu && MPIDI_OFI_gpu_path_debug_enabled()) {
+        fprintf(stderr,
+                "[MPICH_GPU_PATH][rank=%d] OFI send size=%zu dt_contig=%d is_dev=%d strict_dev=%d "
+                "hmem=%d mr_hmem=%d rdma_thresh=%d need_pack=%d need_mr=%d\n",
+                MPIR_Process.rank, data_sz, dt_contig, MPL_gpu_attr_is_dev(&attr),
+                MPL_gpu_attr_is_strict_dev(&attr), MPIDI_OFI_ENABLE_HMEM, MPIDI_OFI_ENABLE_MR_HMEM,
+                MPIR_CVAR_CH4_OFI_GPU_RDMA_THRESHOLD, need_pack, need_mr);
+    }
+
     /* do send */
     int sender_nic, receiver_nic;
     sender_nic =

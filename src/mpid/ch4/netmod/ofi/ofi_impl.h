@@ -7,6 +7,8 @@
 #define OFI_IMPL_H_INCLUDED
 
 #include <mpidimpl.h>
+#include <stdlib.h>
+#include <string.h>
 /* NOTE: headers with global struct need be included before ofi_types.h */
 #include "ofi_types.h"
 #include "mpidch4r.h"
@@ -57,6 +59,18 @@ ATTRIBUTE((unused));
 #define MPIDI_OFI_DEFAULT_NIC_NAME (MPIDI_OFI_NIC_NAME(0))
 
 #define MPIDI_OFI_EAGER_THRESH (MPIR_CVAR_CH4_OFI_EAGER_THRESHOLD == -1 ? MPIDI_OFI_global.max_msg_size : MPIR_CVAR_CH4_OFI_EAGER_THRESHOLD)
+
+MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_gpu_path_debug_enabled(void)
+{
+    static int initialized = 0;
+    static int enabled = 0;
+    if (!initialized) {
+        const char *v = getenv("MPICH_GPU_PATH_DEBUG");
+        enabled = (v && *v && strcmp(v, "0") != 0);
+        initialized = 1;
+    }
+    return enabled;
+}
 
 int MPIDI_OFI_progress_uninlined(int vci);
 int MPIDI_OFI_handle_cq_error(int vci, int nic, ssize_t ret);
@@ -744,6 +758,13 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_register_memory(char *send_buf, size_t da
 #endif
     } else {
         mr_attr.iface = FI_HMEM_SYSTEM;
+    }
+    if (MPIDI_OFI_gpu_path_debug_enabled()) {
+        fprintf(stderr,
+                "[MPICH_GPU_PATH][rank=%d] OFI mr_regattr ptr=%p size=%zu strict_dev=%d iface=%d "
+                "ctx=%d hmem=%d mr_hmem=%d\n",
+                MPIR_Process.rank, send_buf, data_sz, MPL_gpu_attr_is_strict_dev(attr),
+                (int) mr_attr.iface, ctx_idx, MPIDI_OFI_ENABLE_HMEM, MPIDI_OFI_ENABLE_MR_HMEM);
     }
     MPIDI_OFI_CALL(fi_mr_regattr
                    (MPIDI_OFI_global.ctx[ctx_idx].domain, &mr_attr, 0, mr), mr_regattr);

@@ -8,6 +8,8 @@
 
 #include "ch4_impl.h"
 #include "mpidimpl.h"
+#include <stdlib.h>
+#include <string.h>
 #include "ipc_pre.h"
 #include "ipc_types.h"
 #include "../xpmem/xpmem_post.h"
@@ -47,6 +49,18 @@ MPL_STATIC_INLINE_PREFIX bool MPIDI_IPCI_has_ipc(void)
 #endif
 }
 
+MPL_STATIC_INLINE_PREFIX int MPIDI_IPCI_debug_enabled(void)
+{
+    static int initialized = 0;
+    static int enabled = 0;
+    if (!initialized) {
+        const char *v = getenv("MPICH_GPU_PATH_DEBUG");
+        enabled = (v && *v && strcmp(v, "0") != 0);
+        initialized = 1;
+    }
+    return enabled;
+}
+
 /* use this macro to prevent unused label warning in case no IPC is enabled */
 #define MPIDI_IPCI_NO_IPC_EXIT if (!MPIDI_IPCI_has_ipc()) goto fn_exit
 
@@ -61,6 +75,12 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_IPCI_get_ipc_attr(const void *buf, MPI_Aint c
     ipc_attr->ipc_type = MPIDI_IPCI_TYPE__NONE;
     MPIDI_IPCI_NO_IPC_EXIT;
 
+    if (MPIDI_IPCI_debug_enabled()) {
+        fprintf(stderr,
+                "[MPICH_GPU_PATH][rank=%d] SHM IPC start remote_rank=%d count=%ld msg_hdr_sz=%d\n",
+                MPIR_Process.rank, remote_rank, (long) count, msg_hdr_sz);
+    }
+
     int dt_contig;
     MPIR_Datatype_is_contig(datatype, &dt_contig);
     if (!dt_contig) {
@@ -74,6 +94,10 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_IPCI_get_ipc_attr(const void *buf, MPI_Aint c
 #ifdef MPIDI_CH4_SHM_ENABLE_GPU
     mpi_errno = MPIDI_GPU_get_ipc_attr(buf, count, datatype, remote_rank, comm, ipc_attr);
     MPIR_ERR_CHECK(mpi_errno);
+    if (MPIDI_IPCI_debug_enabled()) {
+        fprintf(stderr, "[MPICH_GPU_PATH][rank=%d] SHM IPC after GPU probe ipc_type=%d\n",
+                MPIR_Process.rank, (int) ipc_attr->ipc_type);
+    }
     if (ipc_attr->ipc_type == MPIDI_IPCI_TYPE__SKIP) {
         /* GPU IPC is not supported but it is still a device memory,
          * we can't do shared memory IPC either, so skip to fn_exit. */
@@ -86,6 +110,10 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_IPCI_get_ipc_attr(const void *buf, MPI_Aint c
 #ifdef MPIDI_CH4_SHM_ENABLE_XPMEM
     mpi_errno = MPIDI_XPMEM_get_ipc_attr(buf, count, datatype, ipc_attr);
     MPIR_ERR_CHECK(mpi_errno);
+    if (MPIDI_IPCI_debug_enabled()) {
+        fprintf(stderr, "[MPICH_GPU_PATH][rank=%d] SHM IPC after XPMEM probe ipc_type=%d\n",
+                MPIR_Process.rank, (int) ipc_attr->ipc_type);
+    }
     if (ipc_attr->ipc_type != MPIDI_IPCI_TYPE__NONE) {
         goto fn_exit;
     }
@@ -93,12 +121,20 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_IPCI_get_ipc_attr(const void *buf, MPI_Aint c
 #ifdef MPIDI_CH4_SHM_ENABLE_CMA
     mpi_errno = MPIDI_CMA_get_ipc_attr(buf, count, datatype, ipc_attr);
     MPIR_ERR_CHECK(mpi_errno);
+    if (MPIDI_IPCI_debug_enabled()) {
+        fprintf(stderr, "[MPICH_GPU_PATH][rank=%d] SHM IPC after CMA probe ipc_type=%d\n",
+                MPIR_Process.rank, (int) ipc_attr->ipc_type);
+    }
     if (ipc_attr->ipc_type != MPIDI_IPCI_TYPE__NONE) {
         goto fn_exit;
     }
 #endif
 
   fn_exit:
+    if (MPIDI_IPCI_debug_enabled()) {
+        fprintf(stderr, "[MPICH_GPU_PATH][rank=%d] SHM IPC final ipc_type=%d\n",
+                MPIR_Process.rank, (int) ipc_attr->ipc_type);
+    }
     return mpi_errno;
   fn_fail:
     goto fn_exit;

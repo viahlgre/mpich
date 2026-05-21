@@ -194,6 +194,16 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_do_irecv(void *buf,
              * transfer should be applied. */
             force_gpu_pack = true;
         }
+
+        if (MPIDI_OFI_gpu_path_debug_enabled()) {
+            fprintf(stderr,
+                    "[MPICH_GPU_PATH][rank=%d] OFI recv size=%zu dt_contig=%d is_dev=%d strict_dev=%d "
+                    "hmem=%d mr_hmem=%d rdma_thresh=%d register_mem=%d force_gpu_pack=%d\n",
+                    MPIR_Process.rank, data_sz, dt_contig, MPL_gpu_attr_is_dev(&attr),
+                    MPL_gpu_attr_is_strict_dev(&attr), MPIDI_OFI_ENABLE_HMEM,
+                    MPIDI_OFI_ENABLE_MR_HMEM, MPIR_CVAR_CH4_OFI_GPU_RDMA_THRESHOLD,
+                    register_mem, force_gpu_pack);
+        }
     }
 
     if (register_mem) {
